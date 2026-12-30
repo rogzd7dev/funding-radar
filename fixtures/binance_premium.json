@@ -1,0 +1,22 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "lastFundingRate": "0.00010000",
+    "nextFundingTime": 1767254400000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "lastFundingRate": "-0.00030000",
+    "nextFundingTime": 1767254400000
+  },
+  {
+    "symbol": "BTCUSDT_251226",
+    "lastFundingRate": "0.00020000",
+    "nextFundingTime": 1767254400000
+  },
+  {
+    "symbol": "SOLUSDC",
+    "lastFundingRate": "0.00050000",
+    "nextFundingTime": 1767254400000
+  }
+]

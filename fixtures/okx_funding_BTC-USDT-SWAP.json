@@ -1,0 +1,11 @@
+{
+  "code": "0",
+  "data": [
+    {
+      "instId": "BTC-USDT-SWAP",
+      "fundingRate": "0.00008000",
+      "fundingTime": "1767225600000",
+      "nextFundingTime": "1767254400000"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "fundingIntervalHours": 8
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingIntervalHours": 4
+  }
+]

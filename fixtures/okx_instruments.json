@@ -1,0 +1,21 @@
+{
+  "code": "0",
+  "data": [
+    {
+      "instId": "BTC-USDT-SWAP",
+      "state": "live"
+    },
+    {
+      "instId": "ETH-USDT-SWAP",
+      "state": "live"
+    },
+    {
+      "instId": "BTC-USD-SWAP",
+      "state": "live"
+    },
+    {
+      "instId": "XRP-USDT-SWAP",
+      "state": "suspend"
+    }
+  ]
+}
