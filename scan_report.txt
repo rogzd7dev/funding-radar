@@ -1,0 +1,15 @@
+LICENSE OK
+README.md OK
+funding_radar.py OK
+scan_release.py OK
+test_funding_radar.py OK
+test_release_pack.py OK
+unittest_run.log OK
+fixtures/binance_funding_info.json OK
+fixtures/binance_premium.json OK
+fixtures/hl_meta_ctxs.json OK
+fixtures/okx_funding_BTC-USDT-SWAP.json OK
+fixtures/okx_funding_ETH-USDT-SWAP.json OK
+fixtures/okx_instruments.json OK
+.github/workflows/ci.yml OK
+FILES 14 BAD 0

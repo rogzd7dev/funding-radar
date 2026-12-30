@@ -1,0 +1,20 @@
+test_binance_parse_filters_and_interval (test_funding_radar.TestParsers.test_binance_parse_filters_and_interval) ... ok
+test_fetch_failure_is_recorded_not_hidden (test_funding_radar.TestParsers.test_fetch_failure_is_recorded_not_hidden) ... ok
+test_hyperliquid_parse_and_normalise (test_funding_radar.TestParsers.test_hyperliquid_parse_and_normalise) ... ok
+test_okx_parse_filters_and_interval (test_funding_radar.TestParsers.test_okx_parse_filters_and_interval) ... ok
+test_cross_exchange_spread (test_funding_radar.TestRankingsAndReport.test_cross_exchange_spread) ... ok
+test_report_ordering_and_compliance (test_funding_radar.TestRankingsAndReport.test_report_ordering_and_compliance) ... ok
+test_generated_html_is_self_contained (test_release_pack.TestDegenerateReports.test_generated_html_is_self_contained) ... ok
+test_report_builds_with_zero_entries (test_release_pack.TestDegenerateReports.test_report_builds_with_zero_entries) ... ok
+test_report_records_all_source_failures (test_release_pack.TestDegenerateReports.test_report_records_all_source_failures) ... ok
+test_interval_normalisation (test_release_pack.TestEntryBoundaries.test_interval_normalisation) ... ok
+test_spreads_need_two_venues (test_release_pack.TestEntryBoundaries.test_spreads_need_two_venues) ... ok
+test_zero_and_negative_rates (test_release_pack.TestEntryBoundaries.test_zero_and_negative_rates) ... ok
+test_ci_workflow_keyless_offline (test_release_pack.TestReleaseFiles.test_ci_workflow_keyless_offline) ... ok
+test_license_is_standard_mit (test_release_pack.TestReleaseFiles.test_license_is_standard_mit) ... ok
+test_readme_covers_audience_and_usage (test_release_pack.TestReleaseFiles.test_readme_covers_audience_and_usage) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.005s
+
+OK
