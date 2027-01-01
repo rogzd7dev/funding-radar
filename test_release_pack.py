@@ -67,7 +67,7 @@ FAILED_INFOS = [
     {"exchange": "Binance", "status": None, "count": 0,
      "error": "RuntimeError('boom-network-down')"},
     {"exchange": "OKX", "status": None, "count": 0,
-     "error": "RuntimeError('boom-network-down')", "instrument_errors": 0},
+     "error": "RuntimeError('boom-network-down')", "skipped": 0},
 ]
 
 
@@ -85,7 +85,7 @@ class TestDegenerateReports(unittest.TestCase):
             [], FAILED_INFOS, datetime(2026, 12, 30, tzinfo=timezone.utc))
         self.assertEqual(md.count("boom-network-down"), 3)
         self.assertNotIn(chr(36), md)
-        self.assertFalse(fr.has_cjk(md))
+        self.assertTrue(md.isascii())
 
     def test_generated_html_is_self_contained(self):
         entries = [fr.entry("Hyperliquid", "BTC", 0.0001, 1),

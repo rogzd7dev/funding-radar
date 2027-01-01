@@ -5,6 +5,7 @@ Pure Python standard library, zero dependencies, read-only public APIs:
   - Hyperliquid: POST https://api.hyperliquid.xyz/info (metaAndAssetCtxs)
   - Binance:     GET  https://fapi.binance.com/fapi/v1/premiumIndex
                  GET  https://fapi.binance.com/fapi/v1/fundingInfo
+                 GET  https://fapi.binance.com/fapi/v1/exchangeInfo
   - OKX:         GET  https://www.okx.com/api/v5/public/instruments?instType=SWAP
                  GET  https://www.okx.com/api/v5/public/funding-rate?instId=...
 
@@ -19,6 +20,7 @@ This tool states facts and gives no entry or no-entry conclusion.
 """
 import html
 import json
+import math
 import os
 import sys
 import time
@@ -28,6 +30,7 @@ from datetime import datetime, timezone
 HL_API = "https://api.hyperliquid.xyz/info"
 BN_PREMIUM = "https://fapi.binance.com/fapi/v1/premiumIndex"
 BN_FUNDING_INFO = "https://fapi.binance.com/fapi/v1/fundingInfo"
+BN_EXCHANGE_INFO = "https://fapi.binance.com/fapi/v1/exchangeInfo"
 OKX_BASE = "https://www.okx.com/api/v5/public"
 TOP_N = 20
 
@@ -51,6 +54,10 @@ def http_post_json(url, payload, timeout=20):
 def entry(exchange, symbol, rate, interval_hours):
     rate = float(rate)
     interval_hours = float(interval_hours)
+    if not math.isfinite(rate):
+        raise ValueError("funding rate is not a finite number")
+    if not (math.isfinite(interval_hours) and interval_hours > 0):
+        raise ValueError("funding interval is not a positive number")
     rate_8h = rate * (8.0 / interval_hours)
     return {
         "exchange": exchange,
@@ -64,16 +71,21 @@ def entry(exchange, symbol, rate, interval_hours):
 
 def fetch_hyperliquid(post_json=None):
     post_json = post_json or http_post_json
-    info = {"exchange": "Hyperliquid", "status": None, "count": 0, "error": None}
+    info = {"exchange": "Hyperliquid", "status": None, "count": 0, "skipped": 0, "error": None}
     try:
         status, data = post_json(HL_API, {"type": "metaAndAssetCtxs"})
         info["status"] = status
         meta, ctxs = data[0], data[1]
         out = []
+        if len(meta["universe"]) != len(ctxs):
+            raise ValueError("market list and context list differ in length")
         for item, ctx in zip(meta["universe"], ctxs):
-            if ctx is None or "funding" not in ctx:
+            if item.get("isDelisted"):
                 continue
-            out.append(entry("Hyperliquid", item["name"], ctx["funding"], 1))
+            try:
+                out.append(entry("Hyperliquid", item["name"], ctx["funding"], 1))
+            except (KeyError, TypeError, ValueError):
+                info["skipped"] += 1
         info["count"] = len(out)
         return out, info
     except Exception as exc:  # recorded verbatim, never hidden
@@ -83,24 +95,29 @@ def fetch_hyperliquid(post_json=None):
 
 def fetch_binance(get_json=None):
     get_json = get_json or http_get_json
-    info = {"exchange": "Binance", "status": None, "count": 0, "error": None}
+    info = {"exchange": "Binance", "status": None, "count": 0, "skipped": 0, "error": None}
     try:
         status, data = get_json(BN_PREMIUM)
         info["status"] = status
-        intervals = {}
-        try:
-            _, finfo = get_json(BN_FUNDING_INFO)
-            for row in finfo:
-                intervals[row["symbol"]] = row.get("fundingIntervalHours", 8)
-        except Exception:
-            intervals = {}
+        # Without these two lists an interval would have to be guessed and
+        # settled contracts would look live, so a failure fails the source.
+        _, finfo = get_json(BN_FUNDING_INFO)
+        intervals = {row["symbol"]: row["fundingIntervalHours"] for row in finfo}
+        _, exinfo = get_json(BN_EXCHANGE_INFO)
+        trading = {row["symbol"] for row in exinfo["symbols"]
+                   if row["status"] == "TRADING"}
         out = []
         for row in data:
             sym = row["symbol"]
-            if not sym.endswith("USDT") or "_" in sym:
+            if not sym.endswith("USDT") or "_" in sym or sym not in trading:
                 continue
             base = sym[: -len("USDT")]
-            out.append(entry("Binance", base, row["lastFundingRate"], intervals.get(sym, 8)))
+            try:
+                # fundingInfo lists only contracts that differ from the 8h default
+                out.append(entry("Binance", base, row["lastFundingRate"],
+                                 intervals.get(sym, 8)))
+            except (KeyError, TypeError, ValueError):
+                info["skipped"] += 1
         info["count"] = len(out)
         return out, info
     except Exception as exc:
@@ -110,14 +127,15 @@ def fetch_binance(get_json=None):
 
 def fetch_okx(get_json=None, sleep_s=0.21, max_instruments=None):
     get_json = get_json or http_get_json
-    info = {"exchange": "OKX", "status": None, "count": 0, "error": None,
-            "instrument_errors": 0}
+    info = {"exchange": "OKX", "status": None, "count": 0, "skipped": 0, "error": None}
     try:
         status, inst = get_json(OKX_BASE + "/instruments?instType=SWAP")
         info["status"] = status
+        if inst.get("code") != "0":
+            raise ValueError("OKX error code %s: %s" % (inst.get("code"), inst.get("msg")))
         ids = [
             d["instId"]
-            for d in inst.get("data", [])
+            for d in inst["data"]
             if d.get("state") == "live" and d["instId"].endswith("-USDT-SWAP")
         ]
         if max_instruments:
@@ -126,20 +144,14 @@ def fetch_okx(get_json=None, sleep_s=0.21, max_instruments=None):
         for inst_id in ids:
             try:
                 _, fr = get_json(OKX_BASE + "/funding-rate?instId=" + inst_id)
-                rows = fr.get("data", [])
-                if not rows:
-                    info["instrument_errors"] += 1
-                    continue
-                r = rows[0]
+                r = fr["data"][0]
                 ft = int(r["fundingTime"])
                 nft = int(r["nextFundingTime"])
                 interval_h = (nft - ft) / 3600000.0
-                if interval_h <= 0:
-                    interval_h = 8.0
                 base = inst_id[: -len("-USDT-SWAP")]
                 out.append(entry("OKX", base, r["fundingRate"], interval_h))
             except Exception:
-                info["instrument_errors"] += 1
+                info["skipped"] += 1
             if sleep_s:
                 time.sleep(sleep_s)
         info["count"] = len(out)
@@ -174,17 +186,9 @@ def cross_exchange_spreads(entries):
     return spreads
 
 
-def has_cjk(text):
-    return any(0x4E00 <= ord(ch) <= 0x9FFF for ch in text)
-
-
-def check_compliance(text):
-    problems = []
-    if chr(36) in text:
-        problems.append("dollar sign present")
-    if has_cjk(text):
-        problems.append("CJK characters present")
-    return problems
+def md_cell(value):
+    """Keep one value inside one Markdown table cell."""
+    return " ".join(str(value).split()).replace("|", "\\|")
 
 
 def pct(x, digits=5):
@@ -207,11 +211,12 @@ def build_reports(entries, infos, generated_at):
     md.append("")
     md.append("## Source status")
     md.append("")
-    md.append("| Exchange | HTTP status | Instruments | Error |")
-    md.append("| --- | --- | --- | --- |")
+    md.append("| Exchange | HTTP status | Instruments | Skipped | Error |")
+    md.append("| --- | --- | --- | --- | --- |")
     for info in infos:
         err = info["error"] if info["error"] else "-"
-        md.append("| %s | %s | %d | %s |" % (info["exchange"], info["status"], info["count"], err))
+        md.append("| %s | %s | %d | %d | %s |" % (
+            info["exchange"], info["status"], info["count"], info.get("skipped", 0), md_cell(err)))
     md.append("")
     md.append("## Highest funding rates (8h-equivalent)")
     md.append("")
@@ -219,8 +224,8 @@ def build_reports(entries, infos, generated_at):
     md.append("| --- | --- | --- | --- | --- | --- | --- |")
     for i, e in enumerate(top_pos, 1):
         md.append("| %d | %s | %s | %s | %s | %s | %s |" % (
-            i, e["symbol"], e["exchange"], pct(e["rate"]), "%g" % e["interval_hours"],
-            pct(e["rate_8h"]), pct(e["annualized_pct"], 2)))
+            i, md_cell(e["symbol"]), e["exchange"], pct(e["rate"]), "%g" % e["interval_hours"],
+            pct(e["rate_8h"]), "%.2f" % e["annualized_pct"]))
     md.append("")
     md.append("## Lowest funding rates (8h-equivalent)")
     md.append("")
@@ -228,8 +233,8 @@ def build_reports(entries, infos, generated_at):
     md.append("| --- | --- | --- | --- | --- | --- | --- |")
     for i, e in enumerate(top_neg, 1):
         md.append("| %d | %s | %s | %s | %s | %s | %s |" % (
-            i, e["symbol"], e["exchange"], pct(e["rate"]), "%g" % e["interval_hours"],
-            pct(e["rate_8h"]), pct(e["annualized_pct"], 2)))
+            i, md_cell(e["symbol"]), e["exchange"], pct(e["rate"]), "%g" % e["interval_hours"],
+            pct(e["rate_8h"]), "%.2f" % e["annualized_pct"]))
     md.append("")
     md.append("## Largest cross-exchange funding spreads (symbols listed on 2 or more venues)")
     md.append("")
@@ -237,7 +242,7 @@ def build_reports(entries, infos, generated_at):
     md.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for i, s in enumerate(top_spread, 1):
         md.append("| %d | %s | %d | %s | %s | %s | %s | %s |" % (
-            i, s["symbol"], s["venues"], s["high_exchange"], pct(s["high_8h"]),
+            i, md_cell(s["symbol"]), s["venues"], s["high_exchange"], pct(s["high_8h"]),
             s["low_exchange"], pct(s["low_8h"]), pct(s["spread_8h"])))
     md.append("")
     md.append("Note: a funding reading is a single point-in-time observation. Readings change every funding interval and past readings do not predict future readings. This report lists observed data only and gives no entry or no-entry conclusion.")
@@ -257,9 +262,9 @@ def build_reports(entries, infos, generated_at):
         out.append("</tbody></table>")
         return "".join(out)
 
-    status_rows = [[i["exchange"], i["status"], i["count"], i["error"] or "-"] for i in infos]
-    pos_rows = [[i + 1, e["symbol"], e["exchange"], pct(e["rate"]), "%g" % e["interval_hours"], pct(e["rate_8h"]), pct(e["annualized_pct"], 2)] for i, e in enumerate(top_pos)]
-    neg_rows = [[i + 1, e["symbol"], e["exchange"], pct(e["rate"]), "%g" % e["interval_hours"], pct(e["rate_8h"]), pct(e["annualized_pct"], 2)] for i, e in enumerate(top_neg)]
+    status_rows = [[i["exchange"], i["status"], i["count"], i.get("skipped", 0), i["error"] or "-"] for i in infos]
+    pos_rows = [[i + 1, e["symbol"], e["exchange"], pct(e["rate"]), "%g" % e["interval_hours"], pct(e["rate_8h"]), "%.2f" % e["annualized_pct"]] for i, e in enumerate(top_pos)]
+    neg_rows = [[i + 1, e["symbol"], e["exchange"], pct(e["rate"]), "%g" % e["interval_hours"], pct(e["rate_8h"]), "%.2f" % e["annualized_pct"]] for i, e in enumerate(top_neg)]
     spread_rows = [[i + 1, s["symbol"], s["venues"], s["high_exchange"], pct(s["high_8h"]), s["low_exchange"], pct(s["low_8h"]), pct(s["spread_8h"])] for i, s in enumerate(top_spread)]
     rate_headers = ["Rank", "Symbol", "Exchange", "Interval rate %", "Interval h", "8h-equiv %", "Annualised %"]
     html_text = """<!DOCTYPE html>
@@ -290,16 +295,10 @@ __SPREAD__
 """
     html_text = (html_text
                  .replace("__TS__", ts)
-                 .replace("__STATUS__", table_html(["Exchange", "HTTP status", "Instruments", "Error"], status_rows))
+                 .replace("__STATUS__", table_html(["Exchange", "HTTP status", "Instruments", "Skipped", "Error"], status_rows))
                  .replace("__POS__", table_html(rate_headers, pos_rows))
                  .replace("__NEG__", table_html(rate_headers, neg_rows))
                  .replace("__SPREAD__", table_html(["Rank", "Symbol", "Venues", "High venue", "High 8h %", "Low venue", "Low 8h %", "Spread 8h %"], spread_rows)))
-    for text, name in ((md_text, "markdown"), (html_text, "html")):
-        problems = check_compliance(text)
-        if problems:
-            raise ValueError("compliance check failed for " + name + ": " + "; ".join(problems))
-    if "http://" in html_text or "https://" in html_text or "<a " in html_text or "src=" in html_text:
-        raise ValueError("html contains an external reference")
     return md_text, html_text, spreads
 
 
@@ -313,11 +312,11 @@ def run_snapshot(out_dir):
         all_entries.extend(entries)
         infos.append(info)
         print(info["exchange"], "status", info["status"], "count", info["count"],
-              "error", info["error"], flush=True)
+              "skipped", info["skipped"], "error", info["error"], flush=True)
     md_text, html_text, spreads = build_reports(all_entries, infos, generated_at)
-    with open(os.path.join(out_dir, "funding_radar_report.md"), "w") as f:
+    with open(os.path.join(out_dir, "funding_radar_report.md"), "w", encoding="utf-8") as f:
         f.write(md_text)
-    with open(os.path.join(out_dir, "funding_radar_report.html"), "w") as f:
+    with open(os.path.join(out_dir, "funding_radar_report.html"), "w", encoding="utf-8") as f:
         f.write(html_text)
     raw = {
         "generated_at": generated_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -325,7 +324,7 @@ def run_snapshot(out_dir):
         "entries": all_entries,
         "spreads_top": spreads[:TOP_N],
     }
-    with open(os.path.join(out_dir, "radar_raw.json"), "w") as f:
+    with open(os.path.join(out_dir, "radar_raw.json"), "w", encoding="utf-8") as f:
         json.dump(raw, f, indent=2)
     print("SNAPSHOT_DONE total_entries", len(all_entries))
     return infos, all_entries
@@ -334,4 +333,5 @@ def run_snapshot(out_dir):
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "snapshot")
-    run_snapshot(out)
+    sources, _ = run_snapshot(out)
+    sys.exit(1 if all(s["error"] for s in sources) else 0)

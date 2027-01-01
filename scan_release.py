@@ -14,7 +14,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-SKIP_DIRS = {".git", "__pycache__"}
+SKIP_DIRS = {".git", "__pycache__", "snapshot"}  # snapshot: default report output
 SKIP_FILES = {"scan_report.txt"}  # the scan report itself is generated output
 
 BANNED = [

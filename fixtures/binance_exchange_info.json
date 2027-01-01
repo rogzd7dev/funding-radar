@@ -1,0 +1,20 @@
+{
+  "symbols": [
+    {
+      "symbol": "BTCUSDT",
+      "status": "TRADING"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "status": "TRADING"
+    },
+    {
+      "symbol": "BTCUSDT_251226",
+      "status": "TRADING"
+    },
+    {
+      "symbol": "SOLUSDC",
+      "status": "TRADING"
+    }
+  ]
+}

@@ -4,8 +4,9 @@ A read-only radar for perpetual swap funding rates across three public
 exchanges, built for traders and market makers who track funding extremes
 and cross-venue dislocations.
 
-Funding Radar pulls the current funding rate of every listed perpetual on
-Hyperliquid, Binance and OKX from public, key-free REST endpoints, then
+Funding Radar pulls the current funding rate of every active Hyperliquid
+perpetual on its main market list, and of every USDT-quoted perpetual
+trading on Binance and OKX, from public, key-free REST endpoints, then
 publishes three ranked views:
 
 - Highest funding rates (longs paying the most, per 8-hour-equivalent rate)
@@ -35,7 +36,14 @@ figure.
   and references no external files, fonts or scripts.
 - Source failures are printed in the report, never hidden. If a venue is
   unreachable, its row shows the recorded error and the other venues still
-  publish.
+  publish. Binance is reported as failed when its funding intervals or its
+  list of trading contracts cannot be read, because rates cannot be
+  compared without them. Readings with an unusable rate or interval are
+  left out and counted in the Skipped column.
+- Symbols are matched across venues by exact name only. A scaled contract
+  (such as kPEPE or 1000PEPE) is not matched with PEPE, and two different
+  assets that share a ticker would be matched, so check both contracts
+  before reading a spread.
 
 ## Requirements
 
@@ -52,6 +60,9 @@ This writes a snapshot into ./snapshot/ :
 - funding_radar_report.md - Markdown report
 - funding_radar_report.html - self-contained HTML report
 - radar_raw.json - every reading and source status, machine readable
+
+The exit code is 1 when every venue failed and 0 otherwise. OKX is read one
+instrument at a time, so a full run takes a few minutes.
 
 To write into a different directory:
 
@@ -81,8 +92,9 @@ python3 scan_release.py
 ## Data sources
 
 - Hyperliquid: POST https://api.hyperliquid.xyz/info (metaAndAssetCtxs)
-- Binance: GET https://fapi.binance.com/fapi/v1/premiumIndex and
-  https://fapi.binance.com/fapi/v1/fundingInfo
+- Binance: GET https://fapi.binance.com/fapi/v1/premiumIndex,
+  https://fapi.binance.com/fapi/v1/fundingInfo and
+  https://fapi.binance.com/fapi/v1/exchangeInfo
 - OKX: GET https://www.okx.com/api/v5/public/instruments and
   https://www.okx.com/api/v5/public/funding-rate
 
